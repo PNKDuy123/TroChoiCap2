@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Robot Quiz - Trò chơi tương tác cử chỉ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MediaPipe AI -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: #e0f2fe;
+            /* light blue */
+            overflow: hidden;
+        }
+
+        .bg-animated {
+            background: linear-gradient(-45deg, #3b82f6, #60a5fa, #93c5fd, #bfdbfe);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+        }
+
+        @keyframes gradientBG {
+            0% {
+                background-position: 0% 50%;
+            }
+
+            50% {
+                background-position: 100% 50%;
+            }
+
+            100% {
+                background-position: 0% 50%;
+            }
+        }
+
+        /* Animations */
+        @keyframes float {
+            0% {
+                transform: translateY(0px);
+            }
+
+            50% {
+                transform: translateY(-10px);
+            }
+
+            100% {
+                transform: translateY(0px);
+            }
+        }
+
+        .floating {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes pulse-correct {
+            0% {
+                transform: scale(1);
+                box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
+            }
+
+            50% {
+                transform: scale(1.05);
+                box-shadow: 0 0 0 20px rgba(34, 197, 94, 0);
+            }
+
+            100% {
+                transform: scale(1);
+                box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+            }
+        }
+
+        .correct-anim {
+            background-color: #22c55e !important;
+            /* Green */
+            color: white !important;
+            animation: pulse-correct 0.5s ease-out;
+        }
+
+        @keyframes shake-wrong {
+
+            0%,
+            100% {
+                transform: translateX(0);
+            }
+
+            20%,
+            60% {
+                transform: translateX(-10px);
+            }
+
+            40%,
+            80% {
+                transform: translateX(10px);
+            }
+        }
+
+        .wrong-anim {
+            background-color: #ef4444 !important;
+            /* Red */
+            color: white !important;
+            animation: shake-wrong 0.4s ease-in-out;
+        }
+
+        .option-card {
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .option-card.hovered {
+            transform: scale(1.03);
+            border-color: #f59e0b;
+            /* Amber */
+            box-shadow: 0 10px 25px -5px rgba(245, 158, 11, 0.4);
+        }
+
+        /* Progress bar for holding gesture */
+        .hold-progress {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            height: 6px;
+            background-color: #f59e0b;
+            width: 0%;
+            transition: width 0.1s linear;
+        }
+
+        /* Video feed wrapper */
+        .video-wrapper {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            width: 240px;
+            height: 180px;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 4px solid white;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
+            z-index: 50;
+            background-color: #000;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            /* Mirror */
+        }
+
+        canvas.output_canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            /* Mirror */
+        }
+
+        .camera-loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            font-size: 0.8rem;
+            z-index: 10;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body class="h-screen w-screen flex flex-col items-center justify-center text-blue-900">
+
+    <!-- Camera Feed Corner -->
+    <div class="video-wrapper hidden" id="camera-container">
+        <video class="input_video" autoplay playsinline></video>
+        <canvas class="output_canvas"></canvas>
+        <div id="camera-status" class="camera-loading">
+            <i class="fas fa-spinner fa-spin mr-2"></i> Đang bật AI...
+        </div>
+        <div
+            class="absolute top-2 left-2 bg-blue-600 text-white text-xs px-2 py-1 rounded-full opacity-80 z-20 shadow-md">
+            <i class="fas fa-camera mr-1"></i> Camera AI
+        </div>
+    </div>
+
+    <!-- Màn hình chờ (Start Screen) -->
+    <div id="start-screen"
+        class="w-full h-full flex flex-col items-center justify-center bg-animated text-white z-40 fixed top-0 left-0">
+        <div
+            class="bg-white/20 backdrop-blur-md p-10 rounded-3xl shadow-2xl text-center max-w-2xl border border-white/30 floating">
+            <i class="fas fa-robot text-7xl text-blue-100 mb-4"></i>
+            <h1 class="text-6xl font-bold mb-4 drop-shadow-md">ROBOT QUIZ</h1>
+            <p class="text-xl mb-6 font-semibold">Trò chơi Trắc nghiệm Điều khiển bằng Cử chỉ</p>
+
+            <div class="bg-blue-900/40 p-6 rounded-2xl mb-8 text-left inline-block">
+                <h3 class="text-yellow-300 font-bold text-xl mb-3"><i class="fas fa-info-circle mr-2"></i> Hướng dẫn:
+                </h3>
+                <ul class="text-blue-50 text-lg space-y-2">
+                    <li><i class="fas fa-hand-point-up w-6"></i> <b>1 ngón tay</b>: Chọn đáp án A</li>
+                    <li><i class="fas fa-hand-peace w-6"></i> <b>2 ngón tay</b>: Chọn đáp án B</li>
+                    <li><i class="fas fa-hand-holding w-6"></i> <b>3 ngón tay</b>: Chọn đáp án C</li>
+                    <li><i class="fas fa-hand w-6"></i> <b>4 ngón tay</b>: Chọn đáp án D</li>
+                </ul>
+                <p class="mt-4 text-sm italic text-yellow-200">Giữ nguyên cử chỉ 1 giây để chốt đáp án!</p>
+            </div>
+
+            <button id="btn-start"
+                class="block w-full bg-yellow-400 hover:bg-yellow-300 text-blue-900 text-2xl font-bold py-4 px-8 rounded-full shadow-[0_6px_0_#b45309] active:shadow-[0_0px_0_#b45309] active:translate-y-[6px] transition-all">
+                <i class="fas fa-play mr-2"></i> BẮT ĐẦU NGAY!
+            </button>
+        </div>
+    </div>
+
+    <!-- Màn hình Trò chơi (Game Screen) -->
+    <div id="game-screen" class="w-full h-full flex flex-col items-center justify-between p-8 hidden relative z-10">
+
+        <!-- Header: Score & Timer -->
+        <div
+            class="w-full max-w-5xl flex justify-between items-center bg-white/80 backdrop-blur rounded-2xl p-4 shadow-lg border-2 border-blue-200">
+            <div
+                class="flex items-center space-x-3 bg-blue-100 px-4 py-2 rounded-xl text-blue-700 font-bold text-xl border border-blue-300">
+                <i class="fas fa-star text-yellow-500 text-2xl"></i>
+                <span>Điểm: <span id="score" class="text-2xl text-blue-600">0</span></span>
+            </div>
+
+            <div class="flex space-x-2 text-blue-400 text-lg font-semibold" id="question-dots">
+                <!-- Dots added via JS -->
+            </div>
+
+            <div
+                class="flex items-center space-x-3 bg-red-100 px-4 py-2 rounded-xl text-red-600 font-bold text-xl border border-red-300">
+                <i class="fas fa-stopwatch text-2xl animate-pulse"></i>
+                <span class="text-2xl" id="timer">10</span>s
+            </div>
+        </div>
+
+        <!-- Question Area -->
+        <div
+            class="w-full max-w-4xl bg-white rounded-3xl shadow-xl border-4 border-blue-400 p-8 my-6 text-center relative floating">
+            <div
+                class="absolute -top-6 left-1/2 transform -translate-x-1/2 bg-blue-500 text-white font-bold px-6 py-2 rounded-full border-4 border-white shadow-md">
+                Câu hỏi <span id="q-number">1</span>
+            </div>
+            <h2 id="question-text" class="text-3xl md:text-4xl font-bold text-blue-900 mt-4 leading-tight">
+                Loading question...
+            </h2>
+        </div>
+
+        <!-- Options Area -->
+        <div class="w-full max-w-5xl grid grid-cols-2 gap-6" id="options-container">
+            <!-- Options added via JS -->
+        </div>
+
+        <div class="h-4"></div> <!-- Spacer -->
+    </div>
+
+    <!-- Màn hình Kết quả (Result Screen) -->
+    <div id="result-screen"
+        class="w-full h-full flex flex-col items-center justify-center bg-blue-900 text-white z-40 fixed top-0 left-0 hidden">
+        <div class="bg-white p-12 rounded-3xl shadow-2xl text-center max-w-lg border-8 border-yellow-400">
+            <i class="fas fa-trophy text-8xl text-yellow-400 mb-6 floating"></i>
+            <h1 class="text-5xl font-bold text-blue-900 mb-2">HOÀN THÀNH!</h1>
+            <p class="text-blue-600 font-semibold text-xl mb-6">Bạn đã làm rất xuất sắc!</p>
+
+            <div class="bg-blue-50 rounded-2xl p-6 mb-8 border-2 border-blue-200">
+                <p class="text-blue-800 text-lg">Tổng điểm của bạn</p>
+                <p class="text-6xl font-bold text-blue-600 my-2" id="final-score">0</p>
+                <p class="text-green-600 font-bold" id="final-stats">Đúng: 0/4</p>
+            </div>
+
+            <button id="btn-restart"
+                class="block w-full bg-blue-500 hover:bg-blue-600 text-white text-xl font-bold py-4 px-8 rounded-full shadow-[0_6px_0_#1e3a8a] active:shadow-[0_0px_0_#1e3a8a] active:translate-y-[6px] transition-all">
+                <i class="fas fa-redo mr-2"></i> CHƠI LẠI
+            </button>
+        </div>
+
+        <!-- Confetti canvas (simple) -->
+        <div class="absolute top-0 left-0 w-full h-full pointer-events-none" id="confetti-container"></div>
+    </div>
+
+    <!-- Overlay thông báo đúng sai -->
+    <div id="feedback-overlay" class="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 hidden">
+        <div id="feedback-icon" class="text-9xl shadow-2xl rounded-full bg-white bg-opacity-90 p-4">
+            <!-- Icon injected by JS -->
+        </div>
+    </div>
+
+    <script>
+        // --- DATA CÂU HỎI ---
+        const quizData = [
+            {
+                question: "What show is on in Ha Noi now?",
+                options: [
+                    { id: 0, text: "A. A fashion show.", label: "1 Ngón" },
+                    { id: 1, text: "B. A robot show.", label: "2 Ngón" },
+                    { id: 2, text: "C. A pet show.", label: "3 Ngón" },
+                    { id: 3, text: "D. A music show.", label: "4 Ngón" }
+                ],
+                correctIndex: 1 // B
+            },
+            {
+                question: "Which type of robots can help children in their study?",
+                options: [
+                    { id: 0, text: "A. Home robots.", label: "1 Ngón" },
+                    { id: 1, text: "B. Worker robots.", label: "2 Ngón" },
+                    { id: 2, text: "C. Teacher robots.", label: "3 Ngón" },
+                    { id: 3, text: "D. Space robots.", label: "4 Ngón" }
+                ],
+                correctIndex: 2 // C
+            },
+            {
+                question: "Doctor robots can...",
+                options: [
+                    { id: 0, text: "A. help children to study", label: "1 Ngón" },
+                    { id: 1, text: "B. build houses", label: "2 Ngón" },
+                    { id: 2, text: "C. take care of sick people", label: "3 Ngón" },
+                    { id: 3, text: "D. clean the streets", label: "4 Ngón" }
+                ],
+                correctIndex: 2 // C
+            },
+            {
+                question: "Which of the following sentences is NOT true according to the passage?",
+                options: [
+                    { id: 0, text: "A. Worker robots can build houses...", label: "1 Ngón" },
+                    { id: 1, text: "B. Space robots can build space stations...", label: "2 Ngón" },
+                    { id: 2, text: "C. Home robots can’t do much housework.", label: "3 Ngón" },
+                    { id: 3, text: "D. Doctor robots teach children.", label: "4 Ngón" }
+                ],
+                correctIndex: 2 // C
+            }
+        ];
+
+        // --- TRẠNG THÁI GAME ---
+        let currentQuestion = 0;
+        let score = 0;
+        let correctCount = 0;
+        let timeLeft = 10;
+        let timerInterval;
+        let isAnswering = false;
+
+        // Trạng thái AI/Cử chỉ
+        let currentGesture = -1; // 0, 1, 2, 3 tương ứng A, B, C, D
+        let gestureHoldFrames = 0;
+        const HOLD_THRESHOLD = 20; // Số frame cần giữ nguyên để chốt (khoảng 1 giây)
+        let aiInitialized = false;
+
+        // Âm thanh (AudioContext)
+        let audioCtx;
+
+        // --- DOM ELEMENTS ---
+        const screens = {
+            start: document.getElementById('start-screen'),
+            game: document.getElementById('game-screen'),
+            result: document.getElementById('result-screen')
+        };
+        const els = {
+            btnStart: document.getElementById('btn-start'),
+            btnRestart: document.getElementById('btn-restart'),
+            questionText: document.getElementById('question-text'),
+            qNumber: document.getElementById('q-number'),
+            optionsContainer: document.getElementById('options-container'),
+            score: document.getElementById('score'),
+            timer: document.getElementById('timer'),
+            qDots: document.getElementById('question-dots'),
+            finalScore: document.getElementById('final-score'),
+            finalStats: document.getElementById('final-stats'),
+            cameraContainer: document.getElementById('camera-container'),
+            cameraStatus: document.getElementById('camera-status'),
+            feedbackOverlay: document.getElementById('feedback-overlay'),
+            feedbackIcon: document.getElementById('feedback-icon')
+        };
+
+        // --- KHỞI TẠO ÂM THANH ---
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            if (type === 'tick') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'correct') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.5);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.4);
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.4);
+            }
+        }
+
+        // --- LOGIC GAME ---
+        function startGame() {
+            initAudio();
+            screens.start.classList.add('hidden');
+            screens.result.classList.add('hidden');
+            screens.game.classList.remove('hidden');
+            els.cameraContainer.classList.remove('hidden');
+
+            currentQuestion = 0;
+            score = 0;
+            correctCount = 0;
+            updateScoreUI();
+
+            // Generate dots
+            els.qDots.innerHTML = '';
+            quizData.forEach((_, i) => {
+                const dot = document.createElement('i');
+                dot.className = 'fas fa-circle text-blue-200';
+                dot.id = `dot-${i}`;
+                els.qDots.appendChild(dot);
+            });
+
+            if (!aiInitialized) {
+                initMediaPipe();
+            }
+
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            if (currentQuestion >= quizData.length) {
+                showResults();
+                return;
+            }
+
+            isAnswering = false;
+            currentGesture = -1;
+            gestureHoldFrames = 0;
+            timeLeft = 10;
+
+            const q = quizData[currentQuestion];
+            els.qNumber.textContent = currentQuestion + 1;
+            els.questionText.textContent = q.question;
+
+            // Highlight current dot
+            document.querySelectorAll('#question-dots i').forEach((dot, i) => {
+                dot.className = i === currentQuestion ? 'fas fa-circle text-blue-600' :
+                    (i < currentQuestion ? 'fas fa-check-circle text-green-500' : 'fas fa-circle text-blue-200');
+            });
+
+            // Render Options
+            els.optionsContainer.innerHTML = '';
+            const bgColors = ['bg-white', 'bg-white', 'bg-white', 'bg-white'];
+            const borderColors = ['border-blue-300', 'border-green-300', 'border-purple-300', 'border-pink-300'];
+            const fingerIcons = ['fa-hand-point-up', 'fa-hand-peace', 'fa-hand-holding', 'fa-hand'];
+
+            q.options.forEach((opt, index) => {
+                const btn = document.createElement('div');
+                btn.className = `option-card ${bgColors[index]} border-4 ${borderColors[index]} rounded-2xl p-4 flex flex-col items-center justify-center cursor-default min-h-[120px] shadow-sm`;
+                btn.id = `opt-${index}`;
+                btn.innerHTML = `
+                    <div class="absolute top-2 left-3 bg-gray-100 text-gray-500 text-xs px-2 py-1 rounded-md font-bold flex items-center">
+                        <i class="fas ${fingerIcons[index]} mr-1 text-blue-500"></i> ${opt.label}
+                    </div>
+                    <span class="text-xl md:text-2xl font-bold text-blue-800 mt-4 text-center">${opt.text}</span>
+                    <div class="hold-progress" id="progress-${index}"></div>
+                `;
+                els.optionsContainer.appendChild(btn);
+            });
+
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            els.timer.textContent = timeLeft;
+            els.timer.parentElement.classList.remove('bg-red-500', 'text-white');
+            els.timer.parentElement.classList.add('bg-red-100', 'text-red-600');
+
+            timerInterval = setInterval(() => {
+                if (isAnswering) return;
+
+                timeLeft--;
+                els.timer.textContent = timeLeft;
+                playSound('tick');
+
+                if (timeLeft <= 3) {
+                    els.timer.parentElement.classList.remove('bg-red-100', 'text-red-600');
+                    els.timer.parentElement.classList.add('bg-red-500', 'text-white', 'animate-bounce');
+                }
+
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    handleAnswer(-1); // Hết giờ
+                }
+            }, 1000);
+        }
+
+        function handleAnswer(selectedIndex) {
+            if (isAnswering) return;
+            isAnswering = true;
+            clearInterval(timerInterval);
+
+            const q = quizData[currentQuestion];
+            const isCorrect = selectedIndex === q.correctIndex;
+
+            // Xóa hiệu ứng hover/progress
+            document.querySelectorAll('.option-card').forEach(card => {
+                card.classList.remove('hovered');
+                card.querySelector('.hold-progress').style.width = '0%';
+            });
+
+            // Nếu có chọn
+            if (selectedIndex !== -1) {
+                const selectedEl = document.getElementById(`opt-${selectedIndex}`);
+                const correctEl = document.getElementById(`opt-${q.correctIndex}`);
+
+                if (isCorrect) {
+                    playSound('correct');
+                    selectedEl.classList.add('correct-anim');
+                    // Tính điểm: Cơ bản 100 + Thưởng thời gian
+                    const points = 100 + (timeLeft * 10);
+                    score += points;
+                    correctCount++;
+                    showFeedbackOverlay(true);
+                } else {
+                    playSound('wrong');
+                    selectedEl.classList.add('wrong-anim');
+                    correctEl.classList.add('correct-anim'); // Hiện đáp án đúng
+                    showFeedbackOverlay(false);
+                }
+            } else {
+                // Hết giờ
+                playSound('wrong');
+                const correctEl = document.getElementById(`opt-${q.correctIndex}`);
+                correctEl.classList.add('correct-anim');
+                showFeedbackOverlay(false, true); // Time out
+            }
+
+            updateScoreUI();
+
+            // Chuyển câu hỏi
+            setTimeout(() => {
+                els.feedbackOverlay.classList.add('hidden');
+                currentQuestion++;
+                loadQuestion();
+            }, 2500);
+        }
+
+        function showFeedbackOverlay(isCorrect, isTimeout = false) {
+            els.feedbackOverlay.classList.remove('hidden');
+            if (isTimeout) {
+                els.feedbackIcon.innerHTML = '<i class="fas fa-hourglass-end text-orange-500"></i>';
+            } else if (isCorrect) {
+                els.feedbackIcon.innerHTML = '<i class="fas fa-check-circle text-green-500"></i>';
+            } else {
+                els.feedbackIcon.innerHTML = '<i class="fas fa-times-circle text-red-500"></i>';
+            }
+            els.feedbackIcon.classList.remove('animate-bounce');
+            void els.feedbackIcon.offsetWidth; // trigger reflow
+            els.feedbackIcon.classList.add('animate-bounce');
+        }
+
+        function updateScoreUI() {
+            els.score.textContent = score;
+        }
+
+        function showResults() {
+            els.cameraContainer.classList.add('hidden');
+            screens.game.classList.add('hidden');
+            screens.result.classList.remove('hidden');
+
+            els.finalScore.textContent = score;
+            els.finalStats.textContent = `Trả lời đúng: ${correctCount}/${quizData.length}`;
+
+            if (score > 0) {
+                playSound('correct');
+                createConfetti();
+            }
+        }
+
+        // --- MEDIAPIPE AI LOGIC ---
+        const videoElement = document.getElementsByClassName('input_video')[0];
+        const canvasElement = document.getElementsByClassName('output_canvas')[0];
+        const canvasCtx = canvasElement.getContext('2d');
+
+        function initMediaPipe() {
+            els.cameraStatus.classList.remove('hidden');
+
+            const hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                }
+            });
+
+            hands.setOptions({
+                maxNumHands: 1, // Chỉ cần nhận 1 tay cho dễ
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            hands.onResults(onResults);
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({ image: videoElement });
+                },
+                width: 320,
+                height: 240
+            });
+
+            camera.start()
+                .then(() => {
+                    els.cameraStatus.classList.add('hidden');
+                    aiInitialized = true;
+                })
+                .catch(err => {
+                    alert("Không thể mở Camera. Vui lòng cấp quyền Camera cho trình duyệt.");
+                    console.error(err);
+                });
+        }
+
+        // Logic đếm ngón tay (Chỉ đếm 4 ngón: Trỏ, Giữa, Áp út, Út)
+        function getGestureFromLandmarks(landmarks) {
+            // Check finger tips vs PIP joints
+            // Index: 8 vs 6
+            // Middle: 12 vs 10
+            // Ring: 16 vs 14
+            // Pinky: 20 vs 18
+            const indexUp = landmarks[8].y < landmarks[6].y;
+            const middleUp = landmarks[12].y < landmarks[10].y;
+            const ringUp = landmarks[16].y < landmarks[14].y;
+            const pinkyUp = landmarks[20].y < landmarks[18].y;
+
+            // Strict mapping for robustness
+            if (indexUp && !middleUp && !ringUp && !pinkyUp) return 0; // 1 ngón -> A (Index 0)
+            if (indexUp && middleUp && !ringUp && !pinkyUp) return 1; // 2 ngón -> B (Index 1)
+            if (indexUp && middleUp && ringUp && !pinkyUp) return 2; // 3 ngón -> C (Index 2)
+            if (indexUp && middleUp && ringUp && pinkyUp) return 3; // 4 ngón -> D (Index 3)
+
+            return -1; // Không xác định rõ ràng
+        }
+
+        function onResults(results) {
+            // Draw skeleton
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, { color: '#ffffff', lineWidth: 2 });
+                drawLandmarks(canvasCtx, landmarks, { color: '#3b82f6', lineWidth: 1, radius: 3 });
+
+                // Xử lý logic chọn đáp án nếu đang trong game và chưa trả lời
+                if (!screens.game.classList.contains('hidden') && !isAnswering) {
+                    const detectedGesture = getGestureFromLandmarks(landmarks);
+
+                    if (detectedGesture !== -1) {
+                        // Vẽ text lên góc camera để debug/phản hồi
+                        canvasCtx.fillStyle = '#f59e0b';
+                        canvasCtx.font = 'bold 30px Arial';
+                        // Lưu ý: canvas đang bị mirror, nên text cũng sẽ bị mirror. 
+                        // Cách tốt nhất là cập nhật UI thay vì vẽ lên canvas bị lật.
+
+                        updateGestureUI(detectedGesture);
+                    } else {
+                        updateGestureUI(-1); // Reset
+                    }
+                }
+            } else {
+                updateGestureUI(-1); // Không thấy tay
+            }
+            canvasCtx.restore();
+        }
+
+        function updateGestureUI(detectedGesture) {
+            // Reset tất cả các UI
+            for (let i = 0; i < 4; i++) {
+                const el = document.getElementById(`opt-${i}`);
+                if (el) {
+                    if (i !== detectedGesture) {
+                        el.classList.remove('hovered');
+                        el.querySelector('.hold-progress').style.width = '0%';
+                    }
+                }
+            }
+
+            if (detectedGesture === -1) {
+                currentGesture = -1;
+                gestureHoldFrames = 0;
+                return;
+            }
+
+            const targetEl = document.getElementById(`opt-${detectedGesture}`);
+            if (!targetEl) return;
+
+            if (currentGesture === detectedGesture) {
+                gestureHoldFrames++;
+                targetEl.classList.add('hovered');
+
+                // Cập nhật thanh tiến trình
+                const progressPct = Math.min((gestureHoldFrames / HOLD_THRESHOLD) * 100, 100);
+                targetEl.querySelector('.hold-progress').style.width = `${progressPct}%`;
+
+                if (gestureHoldFrames >= HOLD_THRESHOLD) {
+                    handleAnswer(detectedGesture);
+                }
+            } else {
+                currentGesture = detectedGesture;
+                gestureHoldFrames = 0;
+                targetEl.classList.add('hovered');
+            }
+        }
+
+
+        // --- HIỆU ỨNG VUI NHỘN ---
+        function createConfetti() {
+            const container = document.getElementById('confetti-container');
+            container.innerHTML = '';
+            const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+
+            for (let i = 0; i < 50; i++) {
+                const conf = document.createElement('div');
+                conf.style.position = 'absolute';
+                conf.style.width = Math.random() * 10 + 5 + 'px';
+                conf.style.height = Math.random() * 10 + 5 + 'px';
+                conf.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                conf.style.left = Math.random() * 100 + 'vw';
+                conf.style.top = '-10px';
+                conf.style.opacity = Math.random() + 0.5;
+                conf.style.transform = `rotate(${Math.random() * 360}deg)`;
+
+                // Animation
+                const duration = Math.random() * 2 + 2;
+                conf.style.transition = `top ${duration}s ease-in, transform ${duration}s linear, opacity ${duration}s ease-in`;
+
+                container.appendChild(conf);
+
+                setTimeout(() => {
+                    conf.style.top = '100vh';
+                    conf.style.transform = `rotate(${Math.random() * 720}deg)`;
+                    conf.style.opacity = '0';
+                }, 50);
+            }
+        }
+
+        // --- SỰ KIỆN NÚT BẤM ---
+        els.btnStart.addEventListener('click', startGame);
+        els.btnRestart.addEventListener('click', startGame);
+
+    </script>
+</body>
+
+</html>
